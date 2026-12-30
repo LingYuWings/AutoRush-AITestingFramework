@@ -6,6 +6,8 @@ import { filterCases, platformLabels, platformOf, type CasePlatform } from '../f
 import { DriverChip, EmptyState, PageHeader, StatusBadge } from '../components/ui'
 import { date, driversOf, relative, shortId } from '../shared/format'
 import CaseImportDialog from '../features/case-import/CaseImportDialog'
+import { useTeam } from '../features/team/team'
+import Review from '../features/team/Review'
 
 type Filter = 'all' | 'draft' | 'approved'
 const platforms = ['all', 'web', 'android', 'desktop', 'api', 'mixed'] as const
@@ -29,7 +31,8 @@ function StepList({ steps, cleanup = false }: { steps: StepSpec[]; cleanup?: boo
 }
 
 // Present a saved case's metadata, checks, steps, and available actions.
-function CaseDetail({ item, busy, onEdit, onApprove, onArchive, onRestore, onDebug }: { item: CaseRecord; busy: boolean; onEdit: () => void; onApprove: () => void; onArchive: () => void; onRestore: () => void; onDebug:()=>void }) {
+function CaseDetail({ item, busy, onEdit, onApprove, onArchive, onRestore, onDebug }: { item: CaseRecord; busy: boolean; onEdit: () => void; onApprove: () => Promise<void>; onArchive: () => void; onRestore: () => void; onDebug:()=>void }) {
+  const { team, canDesign } = useTeam()
   const assertions = [...item.steps, ...item.postconditions].reduce((sum, step) => sum + step.assertions.length, 0)
   return <article className="case-detail">
     <header className="case-detail-header">
@@ -39,14 +42,14 @@ function CaseDetail({ item, busy, onEdit, onApprove, onArchive, onRestore, onDeb
         {item.description && <p className="case-description">{item.description}</p>}
       </div>
       <div className="case-detail-actions">
-        {item.archived_at
+        {canDesign && (item.archived_at
           ? <button className="secondary-button" disabled={busy} onClick={onRestore}><Undo2 size={14} />{uiText("恢复")}</button>
           : <>
             <button className="secondary-button" disabled={busy} onClick={onDebug}><Play size={14}/>{uiText("运行调试")}</button>
             <button className="icon-button danger" disabled={busy} onClick={onArchive} aria-label={uiText("删除用例 ") + item.title} title={uiText("删除（可恢复）")}><Trash2 size={16} /></button>
             <button className="secondary-button" disabled={busy} onClick={onEdit}><Pencil size={14} />{uiText("编辑")}</button>
-            {item.status === 'draft' && <button className="primary-button" disabled={busy} onClick={onApprove}><Check size={14} />{uiText("批准")}</button>}
-          </>}
+            {!team && item.status === 'draft' && <button className="primary-button" disabled={busy} onClick={onApprove}><Check size={14} />{uiText("批准")}</button>}
+          </>)}
       </div>
     </header>
     <dl className="case-facts">
@@ -63,6 +66,7 @@ function CaseDetail({ item, busy, onEdit, onApprove, onArchive, onRestore, onDeb
       <h3 className="case-section-title">{uiText("后处理")}</h3>
       <StepList steps={item.postconditions} cleanup />
     </>}
+    {team && <Review key={item.id + item.version} item={item} onApprove={onApprove} />}
   </article>
 }
 
@@ -81,6 +85,7 @@ export default function Cases({ cases, selectedId, editor, onSelect, onApprove, 
   onDebugHistory:()=>void
   onImported:()=>Promise<void>
 }) {
+  const { canDesign, team } = useTeam()
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
   const [filter, setFilter] = useState<Filter>('all')
@@ -130,7 +135,7 @@ export default function Cases({ cases, selectedId, editor, onSelect, onApprove, 
   }
 
   return <div className="cases-page">
-    <PageHeader title={uiText("用例管理")} description={uiText("按执行端管理用例；跨端场景在测试计划中组合。批准后的修改另存为新草稿版本。")} actions={<>
+    <PageHeader title={uiText("用例管理")} description={uiText("按执行端管理用例；跨端场景在测试计划中组合。批准后的修改另存为新草稿版本。")} actions={canDesign && <>
       <button className="secondary-button" data-tutorial-target="case-import" onClick={()=>setImportOpen(true)}><FileText size={14} />{uiText(" 导入用例")}</button>
       <button className="secondary-button" onClick={onDebugHistory}><History size={14} />{uiText(" 调试记录")}</button>
       <button className="primary-button" data-tutorial-target="new-case" onClick={() => onCreate(platform === 'all' || platform === 'mixed' ? 'web' : platform)}><Plus size={15} />{uiText(" 新建用例")}</button>
@@ -149,7 +154,8 @@ export default function Cases({ cases, selectedId, editor, onSelect, onApprove, 
           </label>
           <div className="case-list-filters">
             <select className="mini-select" aria-label={uiText("按执行端分类")} value={platform} onChange={event => setPlatform(event.target.value as CasePlatform | 'all')}>
-              {platforms.map(value => <option key={value} value={value}>{value === 'all' ? uiText("全部执行端") : platformLabels[value]} · {platformCounts[value]}</option>)}
+              {platforms.filter(value => !team || !['android', 'desktop'].includes(value)).map(value =>
+                <option key={value} value={value}>{value === 'all' ? uiText("全部执行端") : platformLabels[value]} · {platformCounts[value]}</option>)}
             </select>
             <button className={archived ? 'icon-button toggled' : 'icon-button'} aria-pressed={archived} onClick={() => setArchived(!archived)} title={archived ? uiText("返回用例列表") : uiText("查看已删除（可恢复）")} aria-label={uiText("显示已删除用例")}><Archive size={16} /></button>
           </div>
@@ -175,7 +181,7 @@ export default function Cases({ cases, selectedId, editor, onSelect, onApprove, 
                 <span className="mono">v{item.version}</span>
                 <time dateTime={item.created_at}>{relative(item.created_at)}</time>
               </span>
-            </button>{!item.archived_at&&<button className="icon-button case-debug-button" aria-label={uiText("运行调试 ")+item.title} title={uiText("运行调试此用例")} onClick={()=>onDebug(item)}><Play size={14}/></button>}</div>
+            </button>{canDesign&&!item.archived_at&&<button className="icon-button case-debug-button" aria-label={uiText("运行调试 ")+item.title} title={uiText("运行调试此用例")} onClick={()=>onDebug(item)}><Play size={14}/></button>}</div>
           })}
           {!filtered.length && <EmptyState icon={ClipboardList} title={cases.length ? uiText("没有匹配的用例") : uiText("还没有用例")} description={cases.length ? uiText("换个关键词或筛选条件试试。") : uiText("从第一个测试场景开始。")} />}
         </div>
@@ -187,7 +193,7 @@ export default function Cases({ cases, selectedId, editor, onSelect, onApprove, 
           ? <CaseDetail key={selected.id} item={selected} busy={busy === selected.id}
               onDebug={()=>onDebug(selected)}
               onEdit={() => onEdit(selected)}
-              onApprove={() => void act(selected.id, onApprove)}
+              onApprove={() => act(selected.id, onApprove)}
               onArchive={() => void act(selected.id, onArchive)}
               onRestore={() => void act(selected.id, onRestore)} />
           : <div className="case-pane-empty">

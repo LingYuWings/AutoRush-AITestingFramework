@@ -1,0 +1,18 @@
+# Manually trigger an approved AutoRush plan from a trusted runner.
+name: AutoRush
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: self-hosted
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run ready plan
+        env:
+          AUTORUSH_URL: ${{ vars.AUTORUSH_URL }}
+          AUTORUSH_CI_TOKEN: ${{ secrets.AUTORUSH_CI_TOKEN }}
+        run: python examples/team/run_plan.py

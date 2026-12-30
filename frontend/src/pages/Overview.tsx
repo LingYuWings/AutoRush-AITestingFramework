@@ -1,4 +1,5 @@
 import { uiLanguage, uiText } from '../shared/i18n.ts'
+import { useTeam } from '../features/team/team'
 import { ArrowRight, FileText, Play, Plus } from '../components/icons'
 import { useMemo } from 'react'
 import type { CaseRecord, PlanRecord, RunSummary } from '../shared/api'
@@ -16,6 +17,7 @@ export default function Overview({ cases, plans, runs, events, onNavigate, onNew
   onNewCase: () => void
   onOpenRun: (id: string) => void
 }) {
+  const { canDesign } = useTeam()
   const approved = cases.filter(item => item.status === 'approved').length
   const ready = plans.filter(item => item.status === 'ready').length
   // Recalculate report metrics only when the history changes, not on live progress events.
@@ -43,8 +45,8 @@ export default function Overview({ cases, plans, runs, events, onNavigate, onNew
       title={uiText("工作台")}
       description={uiText("用例、计划与最近执行的整体状态。")}
       actions={<>
-        <button className="secondary-button" onClick={onNewCase}><Plus size={15} />{uiText(" 新建用例")}</button>
-        <button className="primary-button" onClick={() => onNavigate('plans')}><Play size={14} />{uiText(" 运行计划")}</button>
+        {canDesign && <button className="secondary-button" onClick={onNewCase}><Plus size={15} />{uiText(" 新建用例")}</button>}
+        <button className="primary-button" onClick={() => onNavigate('plans')}><Play size={14} />{canDesign ? uiText(" 运行计划") : uiText("测试计划")}</button>
       </>}
     />
 

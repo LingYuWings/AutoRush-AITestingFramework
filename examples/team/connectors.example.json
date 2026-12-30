@@ -1,0 +1,40 @@
+{
+  "github": {
+    "repository": "example/qa",
+    "token": "REPLACE_ME"
+  },
+  "jira": {
+    "base_url": "https://example.atlassian.net",
+    "project": "QA",
+    "issue_type": "Bug",
+    "email": "bot@example.com",
+    "token": "REPLACE_ME"
+  },
+  "zentao": {
+    "base_url": "https://zentao.example.com",
+    "product_id": 1,
+    "build": "trunk",
+    "token": "REPLACE_ME"
+  },
+  "feishu": {
+    "webhook": "https://open.feishu.cn/open-apis/bot/v2/hook/REPLACE_ME",
+    "automatic": false
+  },
+  "dingtalk": {
+    "webhook": "https://oapi.dingtalk.com/robot/send?access_token=REPLACE_ME",
+    "automatic": false
+  },
+  "wecom": {
+    "webhook": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=REPLACE_ME",
+    "automatic": false
+  },
+  "email": {
+    "host": "smtp.example.com",
+    "port": 465,
+    "username": "bot@example.com",
+    "password": "REPLACE_ME",
+    "sender": "bot@example.com",
+    "recipient": "qa@example.com",
+    "automatic": false
+  }
+}

@@ -41,6 +41,7 @@ android/**/local.properties
 .env
 .env.*
 !.env.example
+autorush.team-secrets.json
 *.sqlite3
 *.sqlite
 *.db

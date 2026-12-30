@@ -6,6 +6,7 @@ import { PageHeader } from '../components/ui'
 import ProviderSettings from '../features/settings/ProviderSettings'
 import RuntimePanel from '../features/settings/RuntimePanel'
 import { runtimeSettings, sections, type Overrides, type RuntimeSnapshot, type Section } from '../features/settings/runtime'
+import { useTeam } from '../features/team/team'
 import '../features/settings/runtime-settings.css'
 
 const boundaries = [
@@ -27,7 +28,9 @@ export default function Settings({ presets, configs, onCreate, onPreflight, sect
 }) {
   const [languageError, setLanguageError] = useState(false)
   const languageLabel = useId()
-  const active = sections.find(([key]) => key === section)?.[0] ?? 'general'
+  const { team, canConfigure } = useTeam()
+  const available = sections.filter(([key]) => !team || key === 'general' || (key === 'models' && canConfigure))
+  const active = available.find(([key]) => key === section)?.[0] ?? 'general'
   const [data, setData] = useState<RuntimeSnapshot | null>(null)
   const [draft, setDraft] = useState<Overrides>({})
   const [attempt, setAttempt] = useState(0)
@@ -40,10 +43,11 @@ export default function Settings({ presets, configs, onCreate, onPreflight, sect
 
   useEffect(() => {
     let current = true
+    if (team) return
     void runtimeSettings().then(value => { if (current) setData(value) })
       .catch(cause => { if (current) setError(String(cause)) })
     return () => { current = false }
-  }, [attempt])
+  }, [attempt, team])
 
   useEffect(() => {
     if (!dirty) return
@@ -79,7 +83,7 @@ export default function Settings({ presets, configs, onCreate, onPreflight, sect
   return <>
     <PageHeader title={uiText("系统设置")} />
     <nav className="section-nav" aria-label={uiText('系统设置分类')}>
-      {sections.map(([key, title]) => <a key={key} data-tutorial-target={`settings-${key}`} href={`#/settings/${key}`} aria-current={active === key ? 'page' : undefined}
+      {available.map(([key, title]) => <a key={key} data-tutorial-target={`settings-${key}`} href={`#/settings/${key}`} aria-current={active === key ? 'page' : undefined}
         onClick={event => { event.preventDefault(); onSection(key) }}>{uiText(title)}</a>)}
     </nav>
     <div data-route-section>
@@ -104,7 +108,7 @@ export default function Settings({ presets, configs, onCreate, onPreflight, sect
       </label>
       {languageError && <p className="inline-alert error" role="alert">{uiText('无法保存语言偏好，请检查浏览器存储权限。')}</p>}
     </section>
-    <section className="surface boundary-list">
+    {!team && <section className="surface boundary-list">
       <div className="surface-header"><div><h3>{uiText("运行环境")}</h3><p>{uiText("当前为本地开发版本，以下边界尚未覆盖生产需求。")}</p></div></div>
       <dl>
         {boundaries.map(item => <div key={item.title}>
@@ -113,8 +117,8 @@ export default function Settings({ presets, configs, onCreate, onPreflight, sect
           <dd>{item.text}</dd>
         </div>)}
       </dl>
-    </section></>}
-    {active !== 'general' && <>
+    </section>}</>}
+    {!team && active !== 'general' && <>
       <p className="quiet-note runtime-settings-note">{uiText('启动参数优先于环境变量，环境变量优先于保存的设置。保存后在下次启动时生效。')}</p>
       {data?.mode === 'external' && <p className="quiet-note runtime-settings-note">{uiText('当前后端由外部命令启动。请使用项目启动脚本读取已保存的设置。')}</p>}
       {data ? <RuntimePanel section={active} data={data} draft={draft} update={update} busy={busy} showError={setError} />

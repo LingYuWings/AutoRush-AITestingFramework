@@ -1,0 +1,20 @@
+// Run the scoped plan on a trusted node with Python and httpx installed.
+pipeline {
+  agent { label 'autorush' }
+  options { timeout(time: 65, unit: 'MINUTES') }
+  stages {
+    stage('AutoRush') {
+      steps {
+        withCredentials([string(credentialsId: 'autorush-plan', variable: 'AUTORUSH_CI_TOKEN')]) {
+          script {
+            if (isUnix()) {
+              sh 'python examples/team/run_plan.py'
+            } else {
+              bat 'python examples/team/run_plan.py'
+            }
+          }
+        }
+      }
+    }
+  }
+}

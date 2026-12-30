@@ -1,4 +1,5 @@
 import { uiText } from '../shared/i18n.ts'
+import { useTeam } from '../features/team/team'
 import { useEffect,useMemo,useRef,useState } from 'react'
 import { FileText, Globe, Monitor, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Server, ShieldCheck, Smartphone, Workflow, X } from '../components/icons'
 import { api, type AgentExecution,type ProviderConfig,type CaseRecord, type DesktopTarget, type PlanPayload, type PlanRecord, type RunSummary } from '../shared/api'
@@ -66,7 +67,8 @@ export default function Plans({ plans, cases, runs, section, onNavigate, onSave,
   const cancelPending=useRef(new Set<string>())
   const runKeys=useRef(new Map<string,string>())
   const [cancelling,setCancelling]=useState('')
-  const showingExecutions = section === 'executions'
+  const { canDesign, canReview } = useTeam()
+  const showingExecutions = canDesign && section === 'executions'
   const pagedExecutions = usePaged(executions, 'plan-executions', 6)
   // Fetch saved provider configurations for the plan's model picker.
   const loadModels=async()=>{try{setModels(await api.providerConfigs())}catch(cause){setFormError(String(cause))}}
@@ -80,7 +82,7 @@ export default function Plans({ plans, cases, runs, section, onNavigate, onSave,
   useEffect(()=>{void loadModels()},[editing])
   const detailEnvironmentId = plans.find(plan => plan.id === detailId)?.api_environment_id
   useEffect(()=>{
-    if(!editing && !detailEnvironmentId) return
+    if(!canDesign || (!editing && !detailEnvironmentId)) return
     let disposed = false
     void apiTesting.environments().then(items=>{if(!disposed)setApiEnvironments(items)})
       .catch(cause=>{if(!disposed && editing)setFormError(String(cause))})
@@ -220,13 +222,13 @@ export default function Plans({ plans, cases, runs, section, onNavigate, onSave,
       title={uiText("测试计划")}
       description={showingExecutions ? uiText("查看自然语言计划的执行进度、停止运行或定位已生成的报告。")
         : uiText("组合已批准用例，选择目标环境和自然语言执行模型，预检查通过后运行。")}
-      actions={showingExecutions ?
+      actions={!canDesign ? null : showingExecutions ?
         <button className="secondary-button" data-tutorial-target="plan-executions" disabled={connectingAgent} onClick={()=>void connectAgent()} title={uiText("连接本机执行器并恢复模型执行状态")}><RotateCcw size={14} className={connectingAgent?'spinning':''} />{connectingAgent?uiText("正在恢复…"):uiText("恢复执行状态")}</button>
         : <button className="primary-button" data-tutorial-target="new-plan" onClick={() => openEditor(null)}><Plus size={15} />{uiText(" 新建计划")}</button>}
     />
     <nav className="section-nav" aria-label={uiText("测试计划模块导航")}>
       <a href="#/plans" aria-current={!showingExecutions ? 'page' : undefined} onClick={event => { event.preventDefault(); onNavigate() }}>{uiText("计划列表")}</a>
-      <a href="#/plans/executions" aria-current={showingExecutions ? 'page' : undefined} onClick={event => { event.preventDefault(); onNavigate('executions') }}>{uiText("执行状态")}</a>
+      {canDesign && <a href="#/plans/executions" aria-current={showingExecutions ? 'page' : undefined} onClick={event => { event.preventDefault(); onNavigate('executions') }}>{uiText("执行状态")}</a>}
     </nav>
     {showingExecutions ? <>
       {pollError&&<p role="alert" className="inline-alert error page-alert">{pollError}</p>}
@@ -350,10 +352,10 @@ export default function Plans({ plans, cases, runs, section, onNavigate, onSave,
           </div> : <div className="plan-last-run"><span>{uiText("尚未运行")}</span></div>}
           <div className="plan-actions">
             <button className="secondary-button" aria-expanded={expanded} aria-controls={`plan-details-${plan.id}`} onClick={() => setDetailId(expanded ? null : plan.id)}><FileText size={14} /> {expanded ? uiText("收起详情") : uiText("查看详情")}</button>
-            <button className="secondary-button" onClick={() => openEditor(plan)}><Pencil size={14} />{uiText(" 编辑计划")}</button>
+            {canDesign && <button className="secondary-button" onClick={() => openEditor(plan)}><Pencil size={14} />{uiText(" 编辑计划")}</button>}
             {plan.status === 'draft'
-            ? <button className="secondary-button" disabled={busy === plan.id} onClick={() => void act(plan.id, onReady)}><ShieldCheck size={15} />{uiText(" 预检查并就绪")}</button>
-            : <button className="secondary-button accent" disabled={busy === plan.id||executions.some(e=>e.plan_id===plan.id&&['running','stopping'].includes(e.state))} onClick={() => void act(plan.id, run)}><Play size={14} /> {busy === plan.id ? uiText("运行中…") : uiText("运行计划")}</button>}
+            ? canReview && <button className="secondary-button" disabled={busy === plan.id} onClick={() => void act(plan.id, onReady)}><ShieldCheck size={15} />{uiText(" 预检查并就绪")}</button>
+            : canDesign && <button className="secondary-button accent" disabled={busy === plan.id||executions.some(e=>e.plan_id===plan.id&&['running','stopping'].includes(e.state))} onClick={() => void act(plan.id, run)}><Play size={14} /> {busy === plan.id ? uiText("运行中…") : uiText("运行计划")}</button>}
           </div>
         </div>
         </div>
