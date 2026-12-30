@@ -1,4 +1,6 @@
 import { uiText } from '../shared/i18n.ts'
+import Delivery from '../features/team/Delivery'
+import { useTeam } from '../features/team/team'
 import {lazy,memo,Suspense,useEffect,useMemo,useState} from 'react'
 import {ArrowLeft,ChevronLeft,ChevronRight,Download,FileText,KeyRound} from '../components/icons'
 import {api,ApiRequestError,type CaseRecord,type PlanRecord,type ResultStatus,type RunRecord,type RunSummary} from '../shared/api'
@@ -49,6 +51,7 @@ export default function ReportPage({id,runs,plans,cases,onBack,onOpen,onDownload
   id:string;runs:RunSummary[];plans:PlanRecord[];cases:CaseRecord[]
   onBack:()=>void;onOpen:(id:string)=>void;onDownload:(id:string,format:'json'|'html'|'junit')=>Promise<void>
 }) {
+  const { team } = useTeam()
   const index=runs.findIndex(run=>run.id===id)
   const [run,setRun]=useState<RunRecord|null>(null)
   const [loadState,setLoadState]=useState<'loading'|'missing'|'error'|'ready'>('loading')
@@ -131,6 +134,7 @@ export default function ReportPage({id,runs,plans,cases,onBack,onOpen,onDownload
     </header>
     {outputId===run.id&&<Suspense fallback={null}><AgentLiveDialog executionId={run.id} source="report" initialFilter="output" onClose={()=>setOutputId(null)}/></Suspense>}
 
+    {team && <Delivery key={run.id} run={run} />}
     <section className="report-stats" aria-label={uiText("结果统计")}>
       <ResultBar items={run.cases}/>
       <dl>

@@ -66,6 +66,7 @@ Natural-language runs are bounded by timeouts, round limits, cancellation and no
 - **API workbench**: a request editor with tabs, nested folders, environments and `{{variables}}`. It also has a collection runner with CSV/JSON data-driven iterations and a searchable run history. Any request or collection can be saved as an API test case.
 - **Android devices**: pair a phone by scanning a QR code, reconnect after interruptions and watch the screen live. Configure a custom ADB path in System Settings.
 - **Model settings**: discover local model servers, fetch model lists and verify text and vision capabilities.
+- **[Optional team mode](examples/team/README.markdown)** adds isolated projects, membership roles, case assignments and reviews, defect and notification integrations, and Jenkins, GitHub Actions and GitLab CI triggers. Team projects run Web and API tests. Local mode remains the default.
 
 ## Quick start
 

@@ -1,8 +1,9 @@
 import { uiText } from '../shared/i18n.ts'
+import { label, useTeam } from '../features/team/team'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen, Braces, CircleAlert, CircleCheck, ClipboardList, CloudOff, FileText, LayoutDashboard, Moon,
-  RefreshCw, Settings2, Smartphone, Sun, Workflow, X,
+  KeyRound, RefreshCw, Settings2, Smartphone, Sun, Workflow, X,
 } from '../components/icons'
 import type {DebugSelection} from '../features/case-debug/client'
 import Overview from '../pages/Overview'
@@ -20,6 +21,7 @@ import {
 
 // Share sidebar imports between React.lazy and pointer or keyboard navigation intent.
 const routeLoaders = {
+  team: () => import('../features/team/TeamPage'),
   cases: () => import('../pages/Cases'),
   plans: () => import('../pages/Plans'),
   reports: () => import('../pages/Reports'),
@@ -29,6 +31,7 @@ const routeLoaders = {
   tutorial: () => import('../pages/Tutorial'),
 }
 const Cases = lazy(routeLoaders.cases)
+const TeamPage = lazy(routeLoaders.team)
 const Plans = lazy(routeLoaders.plans)
 const Reports = lazy(routeLoaders.reports)
 const Devices = lazy(routeLoaders.devices)
@@ -56,6 +59,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     { key: 'reports', label: uiText("运行报告"), icon: FileText },
   ] },
   { label: uiText("工具"), items: [
+    { key: 'team', label: label('团队协作', 'Team'), icon: KeyRound },
     { key: 'api-testing', label: uiText("API 测试"), icon: Braces },
     { key: 'devices', label: uiText("Android 设备"), icon: Smartphone },
     { key: 'tutorial', label: uiText("教程"), icon: BookOpen },
@@ -74,6 +78,9 @@ const initialTheme = (): Theme => {
 
 // Coordinate console navigation, shared records, live run events, and the active page.
 export default function App() {
+  const { team, canDesign } = useTeam()
+  // Keep host device controls local and hide unavailable team destinations.
+  const visible = (key: View) => key === 'team' ? !!team : key === 'devices' ? !team : key !== 'api-testing' || canDesign
   const [debugSelection,setDebugSelection]=useState<DebugSelection|null>(null)
   const [debugOpen,setDebugOpen]=useState<boolean | null>(null)
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash))
@@ -279,10 +286,10 @@ export default function App() {
     cases: activeCases.filter(item => item.status === 'draft').length,
     plans: plans.filter(item => item.status === 'draft').length,
   }), [activeCases, plans])
-  const view = route.view
+  const view = visible(route.view) ? route.view : 'overview'
   const page = navItems.find(item => item.key === view)?.label
-  const editingCase = view === 'cases' && route.edit ? cases.find(item => item.id === route.id) : undefined
-  const creatingCase = view === 'cases' && route.id === 'new'
+  const editingCase = canDesign && view === 'cases' && route.edit ? cases.find(item => item.id === route.id) : undefined
+  const creatingCase = canDesign && view === 'cases' && route.id === 'new'
   const crumb = view === 'reports' && route.id ? `#${shortId(route.id)}`
     : view === 'api-testing' ? apiSections.find(([key]) => key === (route.id ?? 'workbench'))?.[1] ?? null
     : view === 'plans' && route.id === 'executions' ? uiText("执行状态")
@@ -331,7 +338,7 @@ export default function App() {
       <div className="brand"><BrandMark /><div><strong>AutoRush</strong><span>AI Tester</span></div></div>
       <nav>{navGroups.map(group => <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
         <span className="nav-group-label" aria-hidden="true">{group.label}</span>
-        {group.items.map(item => <a key={item.key} href={routeHash({ view: item.key })} aria-label={item.label} aria-current={view === item.key ? 'page' : undefined}
+        {group.items.filter(item => visible(item.key)).map(item => <a key={item.key} href={routeHash({ view: item.key })} aria-label={item.label} aria-current={view === item.key ? 'page' : undefined}
           className={view === item.key ? 'nav-item active' : 'nav-item'} title={item.label}
           onPointerEnter={() => preloadView(item.key)} onFocus={() => preloadView(item.key)}
           onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button) return; event.preventDefault(); navigate(item.key) }}>
@@ -344,16 +351,17 @@ export default function App() {
       <div className="sidebar-bottom">
         <div className={`backend-card ${connected ? 'online' : 'offline'}`}>
           <span className="backend-pulse" />
-          <div><strong>{connected ? uiText("本地后端在线") : uiText("后端未连接")}</strong><span className="mono">{LOCAL_BACKEND_ADDRESS}</span></div>
+          <div><strong>{connected ? (team ? label('团队服务在线', 'Team online') : uiText("本地后端在线")) : uiText("后端未连接")}</strong>
+            <span className="mono" title={team?.username}>{team?.username ?? LOCAL_BACKEND_ADDRESS}</span></div>
         </div>
-        <div className="sidebar-version mono">{desktop?.version ? uiText('v{0} · 桌面版', desktop.version) : 'v0.1 · local dev'}</div>
+        <div className="sidebar-version mono">{desktop?.version ? uiText('v{0} · 桌面版', desktop.version) : team ? 'v0.1 · team' : 'v0.1 · local dev'}</div>
       </div>
     </aside>
 
     <div className="workspace">
       <header className="topbar">
         <div className="breadcrumbs">
-          AutoRush<span>/</span>
+          {team ? <button className="text-button team-current" onClick={() => navigate('team')} title={team.project.name}>{team.project.name}</button> : 'AutoRush'}<span>/</span>
           {crumb ? <a href={routeHash({ view })} onClick={event => { event.preventDefault(); go({ view }) }}>{page}</a> : <strong>{page}</strong>}
           {crumb && <><span>/</span><strong className={view === 'reports' ? 'mono' : undefined}>{crumb}</strong></>}
         </div>
@@ -370,6 +378,7 @@ export default function App() {
       <div className="main-scroll" id="main-scroll">
       <main ref={pageContent} className={view === 'cases' ? 'main-content fill' : view === 'api-testing' ? 'main-content api-main-content' : 'main-content'}>
         <Suspense fallback={<div className="page-loading" aria-busy="true" />}>
+          {view === 'team' && <TeamPage plans={plans} />}
           {view === 'overview' && <Overview cases={activeCases} plans={plans} runs={runs} events={events} onNavigate={navigate} onNewCase={() => { setNewCasePlatform('web'); go({ view: 'cases', id: 'new' }) }} onOpenRun={id => go({ view: 'reports', id })} />}
           {view === 'cases' && <Cases cases={cases} selectedId={creatingCase ? null : route.id ?? null} editor={caseEditor || null}
             onImported={refresh}
@@ -380,7 +389,10 @@ export default function App() {
             onEdit={item => go({ view: 'cases', id: item.id, edit: true }, { replace: true })}
             onArchive={async id=>{await action(async()=>{await authorizeLocal();return api.archiveCase(id)},uiText("用例已删除，可在已删除列表恢复"))}}
             onRestore={async id=>{await action(async()=>{await authorizeLocal();return api.restoreCase(id)},uiText("用例已恢复"))}}
-            onApprove={async id => { await action(() => api.approveCase(id), uiText("用例已批准")) }} />}
+            onApprove={async id => { await action(async () => {
+              if (team) await authorizeLocal()
+              return api.approveCase(id, team ? cases.find(item => item.id === id)?.version : undefined)
+            }, uiText("用例已批准")) }} />}
           {view === 'plans' && <Plans plans={plans} cases={cases} runs={runs} section={route.id}
             onNavigate={id => { if (routeRef.current.view === 'plans') go({view:'plans', id}) }}
             onSave={async (plan, payload) => {

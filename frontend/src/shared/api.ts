@@ -1,4 +1,5 @@
 import { uiText } from './i18n.ts'
+import { consoleFetch, eventProtocols } from '../features/team/session.ts'
 export type DriverKind = 'api' | 'web' | 'android' | 'desktop'
 export type ResultStatus = 'passed' | 'failed' | 'error' | 'blocked' | 'skipped'
 export type AssertionKind =
@@ -297,7 +298,7 @@ export class ApiRequestError extends Error {
 export async function request<T>(path: string, init?: RequestInit, authenticated = true): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await consoleFetch(`${API_BASE}${path}`, {
       ...init,
       cache: 'no-store',
       headers: { ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(authenticated && operatorToken ? { 'X-Autorush-Operator-Token': operatorToken } : {}), ...init?.headers },
@@ -369,7 +370,7 @@ export const api = {
     checkScreenshotAbort(signal)
     const sentToken = operatorToken
     // Fetch the image using the token available at the time of the attempt.
-    const fetchImage = () => fetch(`${API_BASE}${path}`, { signal, cache: 'no-store', headers: operatorToken ? { 'X-Autorush-Operator-Token': operatorToken } : {} })
+    const fetchImage = () => consoleFetch(`${API_BASE}${path}`, { signal, cache: 'no-store', headers: operatorToken ? { 'X-Autorush-Operator-Token': operatorToken } : {} })
     let response = await fetchImage()
     if (response.status === 401 || response.status === 403) {
       checkScreenshotAbort(signal)
@@ -404,7 +405,7 @@ export const api = {
   // Ask a connected device to report its information.
   deviceInfo: (id: string) => post<Record<string, unknown>>(`/api/v1/devices/${encodeURIComponent(id)}/commands`, { method: 'device.info', params: {} }),
   // Check whether the backend is reachable.
-  health: () => request<{ status: string }>('/health'),
+  health: () => request<{ status: string; team?: boolean }>('/health'),
   // List cases, optionally including archived records.
   cases: (includeArchived=false) => request<CaseRecord[]>('/api/v1/cases'+(includeArchived?'?include_archived=true':'')),
   // Save a new case from an editor payload.
@@ -418,7 +419,7 @@ export const api = {
   // Ask the selected model to compile natural-language test steps.
   compileCase: (payload: CaseCompilePayload) => post<CaseCompileResult>('/api/v1/cases/compile', payload),
   // Mark a saved case as approved for use in plans.
-  approveCase: (id: string) => post<CaseRecord>(`/api/v1/cases/${id}/approve`),
+  approveCase: (id: string, version?: number) => post<CaseRecord>(`/api/v1/cases/${id}/approve` + (version ? '?expected_version=' + version : '')),
   // List the saved test plans.
   plans: () => request<PlanRecord[]>('/api/v1/plans'),
   // Save a plan with its cases and runtime settings.
@@ -477,7 +478,7 @@ export const api = {
   // Subscribe to backend events and return a function that closes the socket.
   watchEvents: (onEvent: (event: PlatformEvent) => void, onClosed: () => void, onOpened?: () => void) => {
     const base = socketBase()
-    const socket = new WebSocket(`${base}/api/v1/events/ws`)
+    const socket = new WebSocket(`${base}/api/v1/events/ws`, eventProtocols())
     socket.onmessage = message => {
       try { onEvent(JSON.parse(message.data) as PlatformEvent) }
       catch { /* Ignore malformed local events. */ }
@@ -488,7 +489,7 @@ export const api = {
   },
   // Download an authorized report in the requested format.
   downloadReport: async (id: string, format: 'json' | 'html' | 'junit' = 'json') => {
-    const response = await fetch(`${API_BASE}/api/v1/runs/${id}/report/${format}`, { cache: 'no-store', headers: operatorToken ? { 'X-Autorush-Operator-Token': operatorToken } : {} })
+    const response = await consoleFetch(`${API_BASE}/api/v1/runs/${id}/report/${format}`, { cache: 'no-store', headers: operatorToken ? { 'X-Autorush-Operator-Token': operatorToken } : {} })
     if (!response.ok) throw new Error(uiText("报告下载失败：{0}", response.status))
     const url = URL.createObjectURL(await response.blob())
     const link = document.createElement('a')

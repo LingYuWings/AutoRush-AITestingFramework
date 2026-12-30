@@ -1,0 +1,9 @@
+# Use a protected runner with AUTORUSH_URL and a masked AUTORUSH_CI_TOKEN.
+autorush:
+  stage: test
+  timeout: 65 minutes
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+  script:
+    - python examples/team/run_plan.py

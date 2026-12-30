@@ -7,17 +7,19 @@ import hmac
 import hashlib
 import ipaddress
 import json
+import os
 import secrets
 import threading
 from collections.abc import Awaitable, Callable
 from datetime import datetime,timezone
+from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 from urllib.parse import urlsplit
 
 import httpx
 import anyio
-from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
@@ -103,6 +105,8 @@ def create_app(
     model_client_factory: Callable[..., Any] | None = None,
     event_broker: EventBroker | None = None,
     llm_transport: httpx.AsyncBaseTransport | None = None,
+    reviews=None,
+    team_origin: str | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = SqliteStore(settings.database_path)
@@ -113,7 +117,12 @@ def create_app(
     pairing_store = PairingStore(settings.database_path)
     operator_token = settings.operator_token
     operator_lock = threading.Lock()
-    app = FastAPI(title="AutoRush-AITester", version="0.1.0")
+    dependencies = []
+    if reviews is not None:
+        from autorush.team.server import authorize_route
+
+        dependencies.append(Depends(authorize_route))
+    app = FastAPI(title="AutoRush-AITester", version="0.1.0", dependencies=dependencies)
     local_vision = None
     local_server = LocalDeviceServer(app, settings.database_path.parent / 'device-tls', settings.local_device_port)
     app.state.local_device_server = local_server
@@ -130,10 +139,11 @@ def create_app(
             await agent_manager.recover_interrupted()
             await debug_manager.recover_interrupted()
             await app.state.api_runner.recover_interrupted()
-            connection_tasks = [
-                asyncio.create_task(retry_connections(local_server.restore, 'LAN listener')),
-                asyncio.create_task(retry_connections(restore_usb_tunnels, 'USB tunnel', initial_delay=5)),
-            ]
+            if reviews is None:
+                connection_tasks = [
+                    asyncio.create_task(retry_connections(local_server.restore, 'LAN listener')),
+                    asyncio.create_task(retry_connections(restore_usb_tunnels, 'USB tunnel', initial_delay=5)),
+                ]
             yield
         finally:
             for task in connection_tasks:
@@ -154,6 +164,9 @@ def create_app(
     app.state.adb_screen_hub = adb_screen_hub
     # Check desktop targets before building a driver session for the agent.
     async def make_agent_session(plan,cases,run_id):
+        if reviews is not None and any(step.driver not in ('api', 'web')
+                                       for case in cases for step in case.steps + case.postconditions):
+            raise HTTPException(403, 'Team projects support Web and API only')
         if any(step.driver=='desktop' for case in cases for step in case.steps+case.postconditions):
             check_desktop_target(settings,plan)
         return await DriverSession.create(settings,plan,cases,run_id,web_factory=web_driver_factory,
@@ -180,6 +193,8 @@ def create_app(
         f"http://localhost:{settings.frontend_port}",
     }
     allowed_origins = sorted(browser_origins | {"app://autorush"})
+    if team_origin:
+        allowed_origins.append(team_origin)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
@@ -222,6 +237,8 @@ def create_app(
 
     # Require a loopback peer, a local Host and trusted browser origin metadata.
     def trusted_local_request(request: Request) -> bool:
+        if reviews is not None:
+            return bool(getattr(request.state, 'actor', None))
         if request.client is None:
             return False
         try:
@@ -257,6 +274,8 @@ def create_app(
         result: dict[str, Any] = {"operator_token": operator_token,
                                  "usb_server_url": f"ws://127.0.0.1:{settings.backend_port}/api/v1/devices/ws",
                                  "adb_devices": []}
+        if reviews is not None:
+            return result
         try:
             result["adb_devices"] = adb.list_devices()
         except adb.AdbError as exc:
@@ -641,7 +660,8 @@ def create_app(
 
     # Validate the case's executable steps before approval.
     @app.post("/api/v1/cases/{case_id}/approve", response_model=CaseRecord)
-    def approve_case(case_id: UUID, request: Request, x_autorush_operator_token: str | None = Header(default=None)) -> CaseRecord:
+    def approve_case(case_id: UUID, request: Request, x_autorush_operator_token: str | None = Header(default=None),
+                     expected_version: int | None = None) -> CaseRecord:
         case = store.get_case(case_id)
         if case is None:
             raise HTTPException(404, "case not found")
@@ -651,6 +671,9 @@ def create_app(
         # Approve only the case version that was just reviewed.
         def approve_reviewed_snapshot():
             approved=case.model_copy(update={'status':CaseStatus.APPROVED})
+            if reviews is not None:
+                reviews.record(case_id, request.state.actor, approved=approved, expected_version=expected_version)
+                return approved
             if not store.replace_case(case,approved):raise HTTPException(409,'case changed; reload before approving')
             return approved
         if case.execution_mode=='agent':
@@ -733,6 +756,8 @@ def create_app(
         if any(case is None or case.status != CaseStatus.APPROVED for case in cases):
             raise HTTPException(409, "all referenced cases must be approved")
         all_steps = [step for case in cases if case for step in case.steps + case.postconditions]
+        if reviews is not None and any(step.driver not in ('api', 'web') for step in all_steps):
+            raise HTTPException(409, 'Team projects support Web and API only')
         if any(step.driver == "desktop" for step in all_steps):
             if not settings.desktop_enabled:
                 check_desktop_target(settings,plan)
@@ -821,6 +846,10 @@ def create_app(
             require_operator(x_autorush_operator_token)
             if not plan.android_device_id or not plan.android_package:
                 raise HTTPException(409, "Android target is not configured")
+        return await execute_structured(plan, cases)
+
+    # Share the same driver lifecycle, report persistence and events with scoped CI runs.
+    async def execute_structured(plan, cases):
         run_id = uuid4()
         try:
             session = await DriverSession.create(settings,plan,cases,run_id,web_factory=web_driver_factory,
@@ -950,7 +979,20 @@ def create_app(
     app.include_router(create_runtime_settings_router(settings, require_operator, trusted_local_request))
     from autorush.case_imports.router import create_import_router
     app.include_router(create_import_router(settings,require_operator,trusted_local_request))
+    if reviews is not None:
+        app.state.team_store = store
+        app.state.execute_structured = execute_structured
     return app
 
 
-app = create_app()
+def create_server():
+    """Keep local launches unchanged unless a dedicated team directory is configured."""
+    root = os.getenv('AUTORUSH_TEAM_DIR')
+    if root:
+        from autorush.team.server import create_team_app
+
+        return create_team_app(Settings.from_env(), Path(root), origin=os.getenv('AUTORUSH_TEAM_ORIGIN'))
+    return create_app()
+
+
+app = create_server()
